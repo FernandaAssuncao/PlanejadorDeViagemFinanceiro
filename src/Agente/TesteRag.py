@@ -23,41 +23,60 @@ documentos = []
 
 arquivos_pdf = sorted(DATA_DIR.glob('*.pdf'))
 
-if not arquivos_pdf:
-    raise FileNotFoundError("Nenhum PDF encontrado na pasta data.")
-
-for arquivo in arquivos_pdf:
-    loader = PyPDFLoader(str(arquivo))
-    documentos.extend(loader.load())
+INDEX_DIR = DATA_DIR / "faiss_index"
 
 embeddings = HuggingFaceEmbeddings(
-    model="intfloat/multilingual-e5-base",
+    model_name="intfloat/multilingual-e5-base",
     encode_kwargs={"normalize_embeddings": True}
 )
 
-splitter = SemanticChunker(embeddings=embeddings,
-                          breakpoint_threshold_type='percentile')
+if INDEX_DIR.exists():
+    print("Carregando banco vetorial...")
 
-pedacos = splitter.split_documents(documentos)
+    vectorstore = FAISS.load_local(
+        str(INDEX_DIR),
+        embeddings,
+        allow_dangerous_deserialization=True)
+else:
+    print("Criando banco vetorial...")
 
-pedacos = [
-    Document(
-        page_content=f"passage: {doc.page_content}",
-        metadata=doc.metadata
+    documentos = []
+
+    arquivos_pdf = sorted(DATA_DIR.glob("*.pdf"))
+
+    if not arquivos_pdf:
+        raise FileNotFoundError("Nenhum PDF encontrado na pasta data.")
+
+    for arquivo in arquivos_pdf:
+        loader = PyPDFLoader(str(arquivo))
+        documentos.extend(loader.load())
+
+    splitter = SemanticChunker(
+        embeddings=embeddings,
+        breakpoint_threshold_type="percentile"
     )
-    for doc in pedacos
-]
 
-print("Total de chunks:", len(pedacos))
+    pedacos = splitter.split_documents(documentos)
 
-for i, doc in enumerate(pedacos):
-    if "museum" in doc.page_content.lower():
-        print(f"\nCHUNK {i}")
-        print("Tamanho:", len(doc.page_content))
-        print("Página:", doc.metadata.get("page"))
-        print(doc.page_content[:1000])
+    pedacos = [
+        Document(
+            page_content=f"passage: {doc.page_content}",
+            metadata=doc.metadata
+        )
+        for doc in pedacos
+    ]
 
-vectorstore = FAISS.from_documents(pedacos, embeddings)
+    print("Total de chunks:", len(pedacos))
+
+    vectorstore = FAISS.from_documents(
+        pedacos,
+        embeddings
+    )
+
+    vectorstore.save_local(str(INDEX_DIR))
+
+    print("Banco vetorial criado e salvo!")
+
 
 prompt_busca = ChatPromptTemplate.from_messages([
     (
@@ -92,6 +111,11 @@ def responder(pergunta: str, debug: bool = False) -> str:
     if debug:
         print("Query gerada:", busca)
         print("Qtd. chunks recuperados:", len(documentos_relevantes))
+        for i, doc in enumerate(documentos_relevantes, start=1):
+            print(f"\n--- Documento {i} ---")
+            print("Fonte:", doc.metadata.get("source"))
+            print("Página:", doc.metadata.get("page"))
+            print("Conteúdo:", doc.page_content[:500])
 
     contexto = "\n\n---\n\n".join(
         doc.page_content.removeprefix("passage: ")
@@ -117,4 +141,4 @@ def testar_busca(pergunta: str):
         print("Conteúdo:", doc.page_content[:1000])
 
 #testar_busca('Quais museus eu posso visitar em londres.')
-print(responder('Em que ano exato Michelangelo esculpiu o David em Florença?', debug=True))
+print(responder('Quais os melhores lugares para visitar em Roma?', debug=True))
