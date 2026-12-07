@@ -141,4 +141,4 @@ def testar_busca(pergunta: str):
         print("Conteúdo:", doc.page_content[:1000])
 
 #testar_busca('Quais museus eu posso visitar em londres.')
-print(responder('Quais os melhores lugares para visitar em Roma?', debug=True))
+print(responder('Como funciona o metro em Londres?', debug=True))
